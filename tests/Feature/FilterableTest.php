@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\ValidationException;
 use Nvl\Filterable\Definitions\FilterDefinition;
 use Nvl\Filterable\Definitions\FilterSchema;
+use Nvl\Filterable\Definitions\ModelMethodHandler;
 use Nvl\Filterable\Definitions\SortDefinition;
 use Nvl\Filterable\Enums\FilterOperator;
 use Nvl\Filterable\Enums\FilterValueType;
@@ -563,7 +564,7 @@ it('maps malformed HTTP filters and values to Laravel validation exceptions', fu
 })->with([
     'unknown alias' => [
         ['filter' => ['private' => 'value']],
-        'filter.private',
+        'filter',
     ],
     'invalid normalized value' => [
         ['filter' => ['active' => 'off']],
@@ -1174,3 +1175,49 @@ it('keeps PostgreSQL column storage types apart for each configured search path'
 
     expect($matches)->toBe(['filterable_text_tenant' => [1], 'filterable_native_tenant' => [1]]);
 });
+
+it('reports runtime handler, transform, and unsafe-column bugs as 500 server failures rather than 422s', function (Closure $trigger, string $expectedCode): void {
+    try {
+        $trigger();
+        $this->fail('Expected FilterableException for runtime server/configuration bug.');
+    } catch (FilterableException $exception) {
+        expect($exception->errorCode)->toBe($expectedCode)
+            ->and($exception->suggestedStatus())->toBe(500)
+            ->and($exception->publicContext())->toBe([])
+            ->and(fn () => $exception->toValidationException())->toThrow(LogicException::class);
+    }
+})->with([
+    'missing model method handler' => [
+        static function (): void {
+            $schema = new FilterSchema([new FilterDefinition('name', 'name', handler: new ModelMethodHandler('filterMissing'))], []);
+            app(EloquentFilterApplier::class)->apply(FilterableRecord::query(), $schema, [['alias' => 'name', 'operator' => 'equals', 'value' => 'Alpha']]);
+        },
+        'invalid_filter_handler',
+    ],
+    'handler switching query source' => [
+        static function (): void {
+            $schema = new FilterSchema([
+                new FilterDefinition('name', 'name', handler: static fn (): Builder => FilterableGroup::query()),
+            ], []);
+            app(EloquentFilterApplier::class)->apply(FilterableRecord::query(), $schema, [['alias' => 'name', 'operator' => 'equals', 'value' => 'Alpha']]);
+        },
+        'invalid_filter_handler',
+    ],
+    'transform dropping caller predicate' => [
+        static function (): void {
+            $schema = new FilterSchema([
+                new FilterDefinition('name', 'name', transform: static fn (): Builder => FilterableRecord::query()),
+            ], []);
+            app(EloquentFilterApplier::class)->apply(FilterableRecord::query()->where('group_id', 1), $schema, [['alias' => 'name', 'operator' => 'equals', 'value' => 'Alpha']]);
+        },
+        'invalid_filter_transform',
+    ],
+    'unsafe wrapped column identifier' => [
+        static function (): void {
+            $model = (new FilterableRecord)->setTable('public.filterable_records;drop');
+            $query = $model->newQuery()->join('filterable_groups', 'filterable_groups.id', '=', $model->qualifyColumn('group_id'));
+            app(EloquentFilterApplier::class)->apply($query, $model->filterSchema(), [['alias' => 'name', 'operator' => FilterOperator::Contains, 'value' => 'lph']]);
+        },
+        'unsafe_wrapped_filter_column',
+    ],
+]);

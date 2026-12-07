@@ -105,7 +105,7 @@ final readonly class FilterSchema
         if (count($this->defaultSorts) > $maximumSorts) {
             throw new FilterableException(
                 'Default sorts exceed the sort complexity limit.',
-                'sort_complexity_exceeded',
+                'invalid_default_sort',
                 'sort',
             );
         }

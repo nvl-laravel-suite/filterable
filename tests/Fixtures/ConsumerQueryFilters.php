@@ -57,7 +57,7 @@ final class ConsumerQueryFilters
             if (! is_string($alias)) {
                 throw new FilterableException(
                     'Filter aliases must be strings.',
-                    'invalid_filter_alias',
+                    'invalid_filter_shape',
                     'filter',
                 );
             }
@@ -66,9 +66,9 @@ final class ConsumerQueryFilters
 
             if ($definition === null) {
                 throw new FilterableException(
-                    "Unknown filter alias [{$alias}].",
+                    'Unknown filter alias.',
                     'unknown_filter_alias',
-                    "filter.{$alias}",
+                    'filter',
                 );
             }
 
@@ -208,7 +208,7 @@ final class ConsumerQueryFilters
 
             if ($alias === '' || str_starts_with($alias, '-') || $schema->sort($alias) === null) {
                 throw new FilterableException(
-                    "Unknown sort alias [{$alias}].",
+                    'Unknown sort alias.',
                     'unknown_sort_alias',
                     'sort',
                 );

@@ -31,6 +31,7 @@ Use `FilterSchema`, `FilterDefinition` and `SortDefinition`.
 Declare every public alias, database column/relation path, type and operator.
 Only enum definitions accept enum values; declare their complete allowed list.
 Null operators require `nullable: true`.
+Integer definitions may declare `minimum`/`maximum` bounds; Date definitions may set `calendarDate: true` for timestamp columns.
 Sort definitions use native columns; do not accept caller-provided SQL or relation paths.
 Configure defaults and one declared stable tie-breaker for deterministic pages.
 Choose complexity bounds appropriate to the endpoint before receiving input.
@@ -39,8 +40,8 @@ Choose complexity bounds appropriate to the endpoint before receiving input.
 
 Filters and sorts are lists, including when only one entry is supplied.
 A filter is `array{alias:string,operator:FilterOperator|string,value?:mixed}`.
-A sort is `array{alias:string,direction:'asc'|'desc'}`.
-All keys are exact. Hosts with flat query parameters can opt into `RequestParamsAdapter` and pass its native lists to the applier.
+A sort is `array{alias:string,direction:SortDirection|'asc'|'desc'}`.
+All keys are exact. Hosts with flat query parameters can opt into `RequestParamsAdapter` and pass its `FilterInput` lists to the applier (`sort` is a reserved flat key and cannot be declared as a filter alias).
 Omitted or explicit null values are valid only for declared null checks, which require `nullable: true`.
 `in`/`not_in` require scalar lists; `between` requires exactly two values.
 Empty sorts select schema defaults and append the tie-breaker once.
@@ -58,13 +59,14 @@ It supplies no transaction, revision, idempotency or event workflow because it p
 
 ## Bound and verify
 
-Default maxima are 25 filters, 5 sorts, 100 values per filter and 255 string bytes.
+Default maxima are 25 filters, 5 sorts, 100 values per filter and 255 string characters.
 Use a bounded paginator; Filterable's complexity limits do not bound the returned row count.
 Test real rows for numeric/date/null semantics, literal wildcard text and relation membership.
 Test malformed shapes and verify an invalid call leaves the builder unchanged.
 Test custom OR handlers against a pre-existing caller predicate.
 Verify default sorting and tie-breaking on the actual database driver.
-Use `FilterableException`'s stable code/field context for host transport error mapping.
+Use `FilterableException`'s `suggestedStatus()`, `responseCode()` and `publicContext()` (or `toValidationException()` for 422 client-input failures) for host transport mapping.
+Validation errors never echo raw untrusted input; schema, handler, transform and unsafe-column failures suggest `500` with empty `publicContext()` and throw `LogicException` from `toValidationException()`.
 Core supplies native support; Data, TypeScript and Ownership packages are not runtime requirements.
 No optional library feature needs activation and no package maintenance command is registered.
 Run the affected application tests with `php artisan test --compact`.

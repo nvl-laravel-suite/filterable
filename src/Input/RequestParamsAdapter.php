@@ -26,13 +26,13 @@ final readonly class RequestParamsAdapter
      */
     public function parse(array $params, FilterSchema $schema, bool $ignoreUnknown = false): FilterInput
     {
+        if ($schema->filter('sort') !== null) {
+            throw new FilterableException('The flat sort key is reserved.', 'invalid_filter_schema', 'sort');
+        }
+
         $operators = $values = [];
         foreach ($params as $key => $value) {
             if ($key === 'sort') {
-                if ($schema->filter($key) !== null) {
-                    throw new FilterableException('The flat sort key is reserved.', 'invalid_filter_shape', 'sort');
-                }
-
                 continue;
             }
             $companion = is_string($key) && preg_match('/^(.+)[._]operator$/D', $key, $parts) === 1;

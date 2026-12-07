@@ -8,7 +8,7 @@ php artisan vendor:publish --tag=nvl-filterable-translations
 php artisan vendor:publish --tag=nvl-filterable-skills
 ```
 
-Requires PHP 8.4+, Laravel 13 and `nvl/core:^7.0` for native exception presentation and resource names. There are no routes, migrations, config files, Data dependencies or frontend transformation runtime.
+Requires PHP 8.4+, Laravel 13 and `nvl/core:^7.1` for Core's `TextMatcher`, native exception presentation and resource names. There are no routes, migrations, config files, Data dependencies or frontend transformation runtime.
 
 Authorize a host-owned model query, declare a `FilterSchema`, then inject `Nvl\Filterable\Contracts\EloquentFilterApplierContract`:
 
@@ -82,13 +82,13 @@ Aliases are the public contract; columns and relation paths remain internal. Dup
 `apply(Builder $query, FilterSchema $schema, array $filters = [], array $sorts = []): Builder` returns the supplied builder. Both arrays must be lists:
 
 - Filters: `array{alias:string, operator:FilterOperator|string, value?:scalar|array|null}`. Every alias and operator must be declared. Values for `in`, `not_in` and `between` must be lists of native scalars. Other operators require a scalar value. Objects and nested arrays are rejected.
-- Sorts: `array{alias:string, direction:'asc'|'desc'}`. Directions are exact lowercase strings. Every alias must be declared.
+- Sorts: `array{alias:string, direction:SortDirection|'asc'|'desc'}`. Directions are exact lowercase strings (`asc` or `desc`) or `SortDirection` cases. Every alias must be declared.
 
 Unknown keys, malformed entries, missing required values and all complexity bounds fail before the builder is changed. A null-check may omit `value` or supply explicit null; other supplied null values fail the declared type. Empty filters retain caller predicates. Empty sorts use the schema defaults, with its tie-breaker appended once.
 
-For existing flat endpoints, pass the query parameter array and schema to `RequestParamsAdapter::parse()`, then pass the returned `filters` and `sorts` to the applier. The adapter accepts `.operator` and `_operator` companions, CSV lists and ranges, and sort maps or comma-separated `alias:direction` pairs. Use `ignoreUnknown: true` to skip unrelated parameters such as `page`. Every known alias still enforces its operator and value rules. The legacy operator `not` maps to `not_contains`.
+For existing flat endpoints, pass the query parameter array and schema to `RequestParamsAdapter::parse()`, which returns a `FilterInput` with native `filters` and `sorts` for the applier. The adapter accepts `.operator` and `_operator` companions, camelCase-to-snake_case alias resolution, CSV lists and ranges, and sort maps or comma-separated `alias:direction` pairs. Use `ignoreUnknown: true` to skip unrelated parameters such as `page`. Every known alias still enforces its operator and value rules. The legacy operator `not` maps to `not_contains`. The flat `sort` key is reserved; declaring a filter alias named `sort` fails as a schema error (`invalid_filter_schema`, HTTP 500).
 
-Consumers own HTTP syntax, scalar shorthand, comma splitting, frontend types and validation response mapping. Convert request input into the native lists above, then call the same applier used by jobs and CLI. A controller can catch `FilterableException` and throw `$exception->toValidationException()` after authorization. The package ships no HTTP parser or DTO compatibility aliases.
+Consumers own HTTP syntax, scalar shorthand, comma splitting, frontend types and validation response mapping. Convert request input into the native lists above, then call the same applier used by jobs and CLI. A controller can catch `FilterableException` and throw `$exception->toValidationException()` after authorization for client-input failures (HTTP 422). Unknown filter and sort aliases never echo raw untrusted input in exception messages, `path`, `publicContext()` or `ValidationException` payloads (they report under `filter` or `sort`). Schema, definition, handler, transform and unsafe-column failures carry `suggestedStatus()` `500` with empty `publicContext()`, and calling `toValidationException()` on them throws `LogicException` rather than downgrading a server bug to 422. The package ships no HTTP parser or DTO compatibility aliases.
 
 ## Model trait
 
@@ -102,7 +102,7 @@ Numeric strings, date-times, aliases and database paths must match their complet
 
 Supported operators are `equals`, `not_equals`, `contains`, `not_contains`, `in`, `not_in`, `between`, `before`, `after`, `gt`, `lt`, `gte`, `lte`, `is_null`, and `is_not_null`. A definition must explicitly allow each operator, and schema construction rejects operators that do not apply to the definition's value type.
 
-Boolean parsing accepts only `true`, `false`, `1`, and `0`. Integers use strict base-10 syntax. Decimals reject locale separators and scientific notation and remain strings to avoid binary floating-point surprises. Dates require exact `YYYY-MM-DD` calendar values. Date-times require ISO-8601 instants with an explicit timezone and normalize to UTC database timestamps. Empty strings are rejected. Null operators require `nullable=true`. Strings must be valid UTF-8 without NUL bytes. Dates and UTC-normalized date-times must fall in years 0001–9999. Integers are validated as 64-bit values; for a narrower column declare `minimum`/`maximum` on the `FilterDefinition` (for example `minimum: -2_147_483_648, maximum: 2_147_483_647` for a 32-bit column), because PostgreSQL rejects an out-of-range comparison value with a database error instead of matching nothing.
+Boolean parsing accepts only native `true`/`false`, integers `1`/`0`, and exact lowercase strings `'true'`, `'false'`, `'1'`, and `'0'`. Integers use strict base-10 syntax. Decimal strings reject locale separators and scientific notation, while finite PHP floats (up to exponent ±100) are formatted into canonical fixed-point strings; normalized decimals remain strings to avoid binary floating-point surprises. Dates require exact `YYYY-MM-DD` calendar values. Date-times require ISO-8601 instants with an explicit timezone and normalize to UTC database timestamps. Empty strings are rejected. Null operators require `nullable=true`. Strings must be valid UTF-8 without NUL bytes, and `maximumStringLength` counts characters rather than bytes. Dates and UTC-normalized date-times must fall in years 0001–9999. Integers are validated as 64-bit values; for a narrower column declare `minimum`/`maximum` on the `FilterDefinition` (for example `minimum: -2_147_483_648, maximum: 2_147_483_647` for a 32-bit column), because PostgreSQL rejects an out-of-range comparison value with a database error instead of matching nothing.
 
 Native scalar, set and range filters retain fractional seconds up to six digits in their bound UTC timestamps. Use column and stored-value precision that can represent those instants. Custom handlers continue to receive normalized `CarbonImmutable` values and own their predicate bindings.
 
@@ -110,7 +110,7 @@ Native scalar, set and range filters retain fractional seconds up to six digits 
 
 Handlers are trusted predicate callbacks. Keep them bounded and parameterized, and use them for `where`, `orWhere`, `whereHas`, or similar conditions. Use `transform` for trusted callbacks that add ordering or selection to the outer query. A transform must preserve its source, existing where clauses, joins, constraints and union, and group added OR predicates. Authorize the caller's query before applying filters.
 
-Attach `new ModelMethodHandler('filterRank')` to a declared `handler` or `transform` to use a public model method. The method receives the builder and normalized value. A declared third parameter receives the native operator string. Return the supplied builder or a builder derived from it.
+Attach `new ModelMethodHandler('filterRank')` to a declared `handler` or `transform` to use a public non-static model method whose name starts with `filter` followed by an uppercase letter (`/^filter[A-Z][A-Za-z0-9]*$/D`). The method takes 2 or 3 parameters: the builder, the normalized value, and optionally the native operator string. Return the supplied builder or a builder derived from it.
 
 Sort entries contain exactly `alias` and `direction`, with direction `asc` or `desc` (or a `SortDirection` case). Duplicate and excessive sorts are rejected. When `tieBreakerSort` is declared, its ascending column is appended unless already present, which makes offset and cursor pagination deterministic.
 
@@ -160,63 +160,63 @@ Public source declarations carry `@api`; helpers remain internal. Consumer DTOs 
 
 All recognized package failures implement `Nvl\Support\Contracts\PackageException`; only `RespondableException` opts into safe response metadata. Keep native PHP programmer errors and Laravel/SDK exceptions distinct. The optional `PackageExceptionRenderer` is registered by the host in `withExceptions`; it leaves unrelated, marker-only and non-JSON handling to the host. Its JSON envelope is `{message:string, code:string, context:object}`. Request locale is host-owned; diagnostics/previous exceptions are not public copy. Event schemas and source connections are documented in [events](docs/events.md).
 
-The table lists enum discriminators, including any successful codes retained for compatibility. A code is not itself an HTTP status; the throwing exception's `suggestedStatus()` is authoritative, especially legacy/custom constructors. Empty context renders as `{}`; only documented JSON-safe context is presented.
+The table lists enum discriminators and the authoritative status and public context returned by `FilterableException`. Client input validation failures suggest `422` with a sanitized `{"path": "..."}` context (never echoing unknown aliases or raw input). Schema, definition, handler, transform and unsafe-column failures suggest `500` with `{}` context and throw `LogicException` if passed to `toValidationException()`.
 
 | Code | Suggested status | Public context | Translation key |
 | --- | --- | --- | --- |
-| `operation_failed` | 422 | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.operation_failed` |
-| `invalid_filter` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_filter` |
-| `invalid_between_arity` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_between_arity` |
-| `invalid_filter_value_shape` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_filter_value_shape` |
-| `invalid_filter_value` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_filter_value` |
-| `invalid_boolean_filter_value` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_boolean_filter_value` |
-| `invalid_integer_filter_value` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_integer_filter_value` |
-| `invalid_decimal_filter_value` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_decimal_filter_value` |
-| `invalid_string_filter_value` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_string_filter_value` |
-| `invalid_enum_filter_value` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_enum_filter_value` |
-| `invalid_date_filter_value` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_date_filter_value` |
-| `invalid_date_time_filter_value` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_date_time_filter_value` |
-| `unknown_filter_alias` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.unknown_filter_alias` |
-| `unknown_sort_alias` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.unknown_sort_alias` |
-| `unknown_tie_breaker_sort` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.unknown_tie_breaker_sort` |
-| `invalid_maximum_filters` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_maximum_filters` |
-| `invalid_maximum_sorts` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_maximum_sorts` |
-| `invalid_maximum_filter_values` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_maximum_filter_values` |
-| `invalid_maximum_string_length` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_maximum_string_length` |
-| `unknown_default_sort` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.unknown_default_sort` |
-| `invalid_filter_schema` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_filter_schema` |
-| `invalid_filter_handler` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_filter_handler` |
-| `invalid_filter_transform` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_filter_transform` |
-| `invalid_default_sort` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_default_sort` |
-| `invalid_sort_alias` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_sort_alias` |
-| `invalid_sort_column` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_sort_column` |
-| `invalid_filter_alias` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_filter_alias` |
-| `invalid_filter_column` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_filter_column` |
-| `invalid_filter_operators` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_filter_operators` |
-| `invalid_enum_values` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_enum_values` |
-| `invalid_filter_shape` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_filter_shape` |
-| `unsupported_filter_operator` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.unsupported_filter_operator` |
-| `invalid_sort_shape` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_sort_shape` |
-| `invalid_sort_direction` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.invalid_sort_direction` |
-| `duplicate_filter_operator` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.duplicate_filter_operator` |
-| `missing_enum_values` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.missing_enum_values` |
-| `unexpected_enum_values` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.unexpected_enum_values` |
-| `duplicate_enum_value` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.duplicate_enum_value` |
-| `incompatible_filter_operator` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.incompatible_filter_operator` |
-| `non_nullable_filter_operator` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.non_nullable_filter_operator` |
-| `filter_complexity_exceeded` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.filter_complexity_exceeded` |
-| `disallowed_filter_operator` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.disallowed_filter_operator` |
-| `unexpected_filter_value` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.unexpected_filter_value` |
-| `missing_filter_value` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.missing_filter_value` |
-| `sort_complexity_exceeded` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.sort_complexity_exceeded` |
-| `duplicate_sort` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.duplicate_sort` |
-| `unsafe_wrapped_filter_column` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.unsafe_wrapped_filter_column` |
-| `duplicate_default_sort` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.duplicate_default_sort` |
-| `duplicate_filter_alias` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.duplicate_filter_alias` |
-| `duplicate_sort_alias` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.duplicate_sort_alias` |
-| `filter_value_complexity_exceeded` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.filter_value_complexity_exceeded` |
-| `filter_string_too_long` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.filter_string_too_long` |
-| `empty_string_filter_value` | Exception-defined; see `suggestedStatus()` | Declared safe scalar/array map; otherwise `{}` | `nvl-filterable::responsecode.empty_string_filter_value` |
+| `operation_failed` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.operation_failed` |
+| `invalid_filter` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_filter` |
+| `invalid_between_arity` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_between_arity` |
+| `invalid_filter_value_shape` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_filter_value_shape` |
+| `invalid_filter_value` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_filter_value` |
+| `invalid_boolean_filter_value` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_boolean_filter_value` |
+| `invalid_integer_filter_value` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_integer_filter_value` |
+| `invalid_decimal_filter_value` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_decimal_filter_value` |
+| `invalid_string_filter_value` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_string_filter_value` |
+| `invalid_enum_filter_value` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_enum_filter_value` |
+| `invalid_date_filter_value` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_date_filter_value` |
+| `invalid_date_time_filter_value` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_date_time_filter_value` |
+| `unknown_filter_alias` | 422 | `{"path": "filter"}` | `nvl-filterable::responsecode.unknown_filter_alias` |
+| `unknown_sort_alias` | 422 | `{"path": "sort"}` | `nvl-filterable::responsecode.unknown_sort_alias` |
+| `unknown_tie_breaker_sort` | 500 | `{}` | `nvl-filterable::responsecode.unknown_tie_breaker_sort` |
+| `invalid_maximum_filters` | 500 | `{}` | `nvl-filterable::responsecode.invalid_maximum_filters` |
+| `invalid_maximum_sorts` | 500 | `{}` | `nvl-filterable::responsecode.invalid_maximum_sorts` |
+| `invalid_maximum_filter_values` | 500 | `{}` | `nvl-filterable::responsecode.invalid_maximum_filter_values` |
+| `invalid_maximum_string_length` | 500 | `{}` | `nvl-filterable::responsecode.invalid_maximum_string_length` |
+| `unknown_default_sort` | 500 | `{}` | `nvl-filterable::responsecode.unknown_default_sort` |
+| `invalid_filter_schema` | 500 | `{}` | `nvl-filterable::responsecode.invalid_filter_schema` |
+| `invalid_filter_handler` | 500 | `{}` | `nvl-filterable::responsecode.invalid_filter_handler` |
+| `invalid_filter_transform` | 500 | `{}` | `nvl-filterable::responsecode.invalid_filter_transform` |
+| `invalid_default_sort` | 500 | `{}` | `nvl-filterable::responsecode.invalid_default_sort` |
+| `invalid_sort_alias` | 500 | `{}` | `nvl-filterable::responsecode.invalid_sort_alias` |
+| `invalid_sort_column` | 500 | `{}` | `nvl-filterable::responsecode.invalid_sort_column` |
+| `invalid_filter_alias` | 500 | `{}` | `nvl-filterable::responsecode.invalid_filter_alias` |
+| `invalid_filter_column` | 500 | `{}` | `nvl-filterable::responsecode.invalid_filter_column` |
+| `invalid_filter_operators` | 500 | `{}` | `nvl-filterable::responsecode.invalid_filter_operators` |
+| `invalid_enum_values` | 500 | `{}` | `nvl-filterable::responsecode.invalid_enum_values` |
+| `invalid_filter_shape` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_filter_shape` |
+| `unsupported_filter_operator` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.unsupported_filter_operator` |
+| `invalid_sort_shape` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_sort_shape` |
+| `invalid_sort_direction` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.invalid_sort_direction` |
+| `duplicate_filter_operator` | 500 | `{}` | `nvl-filterable::responsecode.duplicate_filter_operator` |
+| `missing_enum_values` | 500 | `{}` | `nvl-filterable::responsecode.missing_enum_values` |
+| `unexpected_enum_values` | 500 | `{}` | `nvl-filterable::responsecode.unexpected_enum_values` |
+| `duplicate_enum_value` | 500 | `{}` | `nvl-filterable::responsecode.duplicate_enum_value` |
+| `incompatible_filter_operator` | 500 | `{}` | `nvl-filterable::responsecode.incompatible_filter_operator` |
+| `non_nullable_filter_operator` | 500 | `{}` | `nvl-filterable::responsecode.non_nullable_filter_operator` |
+| `filter_complexity_exceeded` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.filter_complexity_exceeded` |
+| `disallowed_filter_operator` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.disallowed_filter_operator` |
+| `unexpected_filter_value` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.unexpected_filter_value` |
+| `missing_filter_value` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.missing_filter_value` |
+| `sort_complexity_exceeded` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.sort_complexity_exceeded` |
+| `duplicate_sort` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.duplicate_sort` |
+| `unsafe_wrapped_filter_column` | 500 | `{}` | `nvl-filterable::responsecode.unsafe_wrapped_filter_column` |
+| `duplicate_default_sort` | 500 | `{}` | `nvl-filterable::responsecode.duplicate_default_sort` |
+| `duplicate_filter_alias` | 500 | `{}` | `nvl-filterable::responsecode.duplicate_filter_alias` |
+| `duplicate_sort_alias` | 500 | `{}` | `nvl-filterable::responsecode.duplicate_sort_alias` |
+| `filter_value_complexity_exceeded` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.filter_value_complexity_exceeded` |
+| `filter_string_too_long` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.filter_string_too_long` |
+| `empty_string_filter_value` | 422 | `{"path": "<safe-path>"}` | `nvl-filterable::responsecode.empty_string_filter_value` |
 
 
 ## License

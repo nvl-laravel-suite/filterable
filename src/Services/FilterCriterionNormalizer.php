@@ -45,7 +45,7 @@ final class FilterCriterionNormalizer
             $alias = $criterion['alias'];
             $definition = $schema->filter($alias);
             if ($definition === null) {
-                throw new FilterableException("Unknown filter alias [{$alias}].", 'unknown_filter_alias', "filter.{$alias}");
+                throw new FilterableException('Unknown filter alias.', 'unknown_filter_alias', 'filter');
             }
             $normalized[] = $this->normalize($criterion, $definition, $schema);
         }
@@ -82,7 +82,7 @@ final class FilterCriterionNormalizer
             }
             $alias = $sort['alias'];
             if ($schema->sort($alias) === null) {
-                throw new FilterableException("Unknown sort alias [{$alias}].", 'unknown_sort_alias', 'sort');
+                throw new FilterableException('Unknown sort alias.', 'unknown_sort_alias', 'sort');
             }
             $direction = $sort['direction'] instanceof SortDirection
                 ? $sort['direction']
@@ -121,7 +121,7 @@ final class FilterCriterionNormalizer
         }
         $alias = $criterion['alias'];
         if ($alias !== $definition->alias) {
-            throw new FilterableException("Unknown filter alias [{$alias}].", 'unknown_filter_alias', "filter.{$alias}");
+            throw new FilterableException('Unknown filter alias.', 'unknown_filter_alias', 'filter');
         }
         $rawOperator = $criterion['operator'];
         $operator = $rawOperator instanceof FilterOperator ? $rawOperator : (is_string($rawOperator) ? FilterOperator::tryFrom($rawOperator) : null);
