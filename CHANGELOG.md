@@ -5,11 +5,19 @@ All notable changes to `nvl/filterable` are documented here.
 
 ## [Unreleased]
 
+## [7.4.1] - 2026-12-07
+
 ### Fixed
 
 - Unknown filter and sort aliases no longer echo raw untrusted input in `FilterableException` messages, `path`, `publicContext()` or `toValidationException()` payloads; unknown aliases report under `filter` and `sort`, and unsafe paths fall back safely.
 - Schema, definition, handler, transform and unsafe-column `FilterableException` failures now report `suggestedStatus()` `500` with empty `publicContext()`, and `toValidationException()` throws `LogicException` on 5xx failures instead of downgrading server/developer configuration bugs into HTTP 422 responses. Excess `defaultSorts` in `FilterSchema` now uses `invalid_default_sort` (500), and declaring a reserved `sort` filter alias on a schema passed to `RequestParamsAdapter::parse()` fails immediately with `invalid_filter_schema` (500).
 - Updated README, UPGRADING and packaged `nvl-filterable` skill docs to match actual PHP behavior (character-based `maximumStringLength`, `SortDirection` support, finite float decimal formatting, storage-aware PostgreSQL date-time bindings, `nvl/core:^7.1`, and 422 vs 500 error classification).
+
+<!-- NVL GENERATED CHANGES START -->
+### Changed
+
+- Wave 4 correctness, security, and skill fixes across 8 packages
+<!-- NVL GENERATED CHANGES END -->
 
 ## [7.4.0] - 2026-11-17
 
