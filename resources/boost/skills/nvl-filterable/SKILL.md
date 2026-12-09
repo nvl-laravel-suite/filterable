@@ -67,6 +67,6 @@ Test custom OR handlers against a pre-existing caller predicate.
 Verify default sorting and tie-breaking on the actual database driver.
 Use `FilterableException`'s `suggestedStatus()`, `responseCode()` and `publicContext()` (or `toValidationException()` for 422 client-input failures) for host transport mapping.
 Validation errors never echo raw untrusted input; schema, handler, transform and unsafe-column failures suggest `500` with empty `publicContext()` and throw `LogicException` from `toValidationException()`.
-Core supplies native support; Data, TypeScript and Ownership packages are not runtime requirements.
+Core supplies native support; Data and TypeScript packages are not runtime requirements.
 No optional library feature needs activation and no package maintenance command is registered.
 Run the affected application tests with `php artisan test --compact`.

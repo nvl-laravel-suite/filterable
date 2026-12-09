@@ -14,7 +14,7 @@
         "ext-filter": "*",
         "laravel/framework": "^13.0",
         "nesbot/carbon": "^2.72 || ^3.0",
-        "nvl/core": "^7.1.0"
+        "nvl/core": "^8.0"
     },
     "require-dev": {
         "larastan/larastan": "^3.10",
@@ -47,7 +47,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "7.x-dev"
+            "dev-main": "8.x-dev"
         },
         "laravel": {
             "providers": [
