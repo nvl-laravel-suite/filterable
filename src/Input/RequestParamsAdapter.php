@@ -78,7 +78,7 @@ final readonly class RequestParamsAdapter
             if (array_key_exists($alias, $values)) {
                 $value = $values[$alias];
                 if (is_string($value) && in_array($operator, [FilterOperator::In, FilterOperator::NotIn, FilterOperator::Between], true)) {
-                    if (strlen($value) > $schema->maximumValuesPerFilter * (2 * $schema->maximumStringLength + 3)) {
+                    if (Str::length($value) > $schema->maximumValuesPerFilter * (2 * $schema->maximumStringLength + 3)) {
                         throw new FilterableException('The flat filter value exceeds its complexity limit.', 'filter_value_complexity_exceeded', "filter.{$alias}.value");
                     }
                     $value = str_getcsv($value, escape: '');
@@ -118,7 +118,7 @@ final readonly class RequestParamsAdapter
         }
         $entries = [];
         if (is_string($sort)) {
-            if (strlen($sort) > $schema->maximumSorts * ($schema->maximumStringLength + 6)) {
+            if (Str::length($sort) > $schema->maximumSorts * ($schema->maximumStringLength + 6)) {
                 throw new FilterableException('The flat sort complexity limit was exceeded.', 'sort_complexity_exceeded', 'sort');
             }
             foreach (explode(',', $sort) as $pair) {

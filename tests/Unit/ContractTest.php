@@ -705,3 +705,45 @@ it('classifies every response code consistently between 422 client validation an
         }
     }
 });
+
+it('counts UTF-8 characters rather than raw bytes in flat filter and sort complexity guards', function (): void {
+    $schema = new FilterSchema(
+        filters: [
+            new FilterDefinition(
+                alias: 'label',
+                column: 'label',
+                type: FilterValueType::String,
+                operators: [FilterOperator::In],
+            ),
+        ],
+        sorts: [
+            new SortDefinition('name', 'name'),
+        ],
+        maximumSorts: 1,
+        maximumValuesPerFilter: 2,
+        maximumStringLength: 10,
+    );
+
+    // 2 values of 10 4-byte UTF-8 characters each = 21 characters (<= 2 * (2*10 + 3) = 46 chars),
+    // but 81 raw bytes (> 46 bytes), which previously triggered a false complexity rejection.
+    $itemA = str_repeat('😀', 10);
+    $itemB = str_repeat('🎉', 10);
+    $csv = "{$itemA},{$itemB}";
+
+    $adapter = new RequestParamsAdapter(new FilterCriterionNormalizer);
+    $input = $adapter->parse([
+        'label' => $csv,
+        'label_operator' => 'in',
+        'sort' => 'name:desc',
+    ], $schema);
+
+    expect($input->filters)->toBe([
+        ['alias' => 'label', 'operator' => FilterOperator::In, 'value' => [$itemA, $itemB]],
+    ])->and($input->sorts)->toBe([
+        ['alias' => 'name', 'direction' => 'desc'],
+    ]);
+
+    // A sort string whose character length exceeds maximumSorts * (maximumStringLength + 6) = 16 still fails.
+    expect(fn () => $adapter->parse(['sort' => str_repeat('😀', 17)], $schema))
+        ->toThrow(FilterableException::class);
+});
